@@ -4,81 +4,27 @@ defmodule ExCavator.AstValue do
   @spec to_elixir(map() | nil) :: {:ok, term()} | :skip
   def to_elixir(nil), do: :skip
 
-  # JSON.parse('...') with StaticMemberExpression callee
+  # JSON.parse('...')
   def to_elixir(%{
         "type" => "CallExpression",
         "callee" => %{
-          "type" => "StaticMemberExpression",
+          "type" => callee_type,
           "object" => %{"type" => "Identifier", "name" => "JSON"},
           "property" => %{"type" => "Identifier", "name" => "parse"}
         },
-        "arguments" => [%{"type" => "StringLiteral", "value" => json_string} | _]
+        "arguments" => [%{"type" => arg_type, "value" => json_string} | _]
       })
-      when is_binary(json_string) do
+      when callee_type in ["MemberExpression", "StaticMemberExpression"] and
+             arg_type in ["Literal", "StringLiteral"] and
+             is_binary(json_string) do
     case Jason.decode(json_string) do
       {:ok, value} -> {:ok, value}
       {:error, _} -> :skip
     end
   end
 
-  # JSON.parse('...') with MemberExpression callee
-  def to_elixir(%{
-        "type" => "CallExpression",
-        "callee" => %{
-          "type" => "MemberExpression",
-          "object" => %{"type" => "Identifier", "name" => "JSON"},
-          "property" => %{"type" => "Identifier", "name" => "parse"}
-        },
-        "arguments" => [%{"type" => "StringLiteral", "value" => json_string} | _]
-      })
-      when is_binary(json_string) do
-    case Jason.decode(json_string) do
-      {:ok, value} -> {:ok, value}
-      {:error, _} -> :skip
-    end
-  end
-
-  # JSON.parse with Literal type arg (fallback)
-  def to_elixir(%{
-        "type" => "CallExpression",
-        "callee" => callee,
-        "arguments" => [%{"type" => "Literal", "value" => json_string} | _]
-      })
-      when is_binary(json_string) do
-    if json_parse_callee?(callee) do
-      case Jason.decode(json_string) do
-        {:ok, value} -> {:ok, value}
-        {:error, _} -> :skip
-      end
-    else
-      :skip
-    end
-  end
-
-  # String literal
-  def to_elixir(%{"type" => "StringLiteral", "value" => value}) when is_binary(value) do
-    {:ok, value}
-  end
-
-  # Numeric literal
-  def to_elixir(%{"type" => "NumericLiteral", "value" => value}) when is_number(value) do
-    {:ok, value}
-  end
-
-  # Boolean literal
-  def to_elixir(%{"type" => "BooleanLiteral", "value" => value}) when is_boolean(value) do
-    {:ok, value}
-  end
-
-  # Null literal
-  def to_elixir(%{"type" => "NullLiteral"}) do
-    {:ok, nil}
-  end
-
-  # Standard ESTree Literal (fallback)
-  def to_elixir(%{"type" => "Literal", "value" => value}) do
-    {:ok, value}
-  end
+  # Literal (string, number, boolean, null)
+  def to_elixir(%{"type" => "Literal", "value" => value}), do: {:ok, value}
 
   # Object expression -> Elixir map
   def to_elixir(%{"type" => "ObjectExpression", "properties" => props}) do
@@ -129,27 +75,13 @@ defmodule ExCavator.AstValue do
 
   defp extract_property_key(%{"key" => %{"type" => "Identifier", "name" => name}}), do: name
 
-  defp extract_property_key(%{"key" => %{"type" => "StringLiteral", "value" => name}})
-       when is_binary(name),
-       do: name
-
   defp extract_property_key(%{"key" => %{"type" => "Literal", "value" => name}})
        when is_binary(name),
        do: name
 
-  defp extract_property_key(%{"key" => %{"type" => "NumericLiteral", "value" => name}})
+  defp extract_property_key(%{"key" => %{"type" => "Literal", "value" => name}})
        when is_number(name),
        do: to_string(name)
 
   defp extract_property_key(_), do: nil
-
-  defp json_parse_callee?(%{
-         "type" => type,
-         "object" => %{"type" => "Identifier", "name" => "JSON"},
-         "property" => %{"type" => "Identifier", "name" => "parse"}
-       })
-       when type in ["MemberExpression", "StaticMemberExpression"],
-       do: true
-
-  defp json_parse_callee?(_), do: false
 end

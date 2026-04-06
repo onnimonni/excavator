@@ -154,5 +154,97 @@ defmodule ExCavatorTest do
       js = "var offset = -42;"
       assert {:ok, [%{value: -42}]} = ExCavator.extract_from_js(js)
     end
+
+    test "template literal" do
+      js = "var msg = `hello world`;"
+      assert {:ok, [%{value: "hello world"}]} = ExCavator.extract_from_js(js)
+    end
+
+    test "boolean and null values" do
+      js = "var a = true; var b = false; var c = null;"
+      assert {:ok, results} = ExCavator.extract_from_js(js)
+      values = Enum.map(results, & &1.value)
+      assert values == [true, false, nil]
+    end
+
+    test "computed member expression with string key" do
+      js = ~S|window["myKey"] = 42;|
+      assert {:ok, [%{name: "window.myKey", value: 42}]} = ExCavator.extract_from_js(js)
+    end
+
+    test "skips unevaluable expressions" do
+      js = "var x = someFunction();"
+      assert {:ok, []} = ExCavator.extract_from_js(js)
+    end
+
+    test "skips var without init" do
+      js = "var x;"
+      assert {:ok, []} = ExCavator.extract_from_js(js)
+    end
+
+    test "skips invalid JSON.parse argument" do
+      js = ~S|var x = JSON.parse('not json');|
+      assert {:ok, []} = ExCavator.extract_from_js(js)
+    end
+
+    test "skips non-assignment operators" do
+      js = "var x = 1; x += 2;"
+      assert {:ok, [%{name: "x", value: 1}]} = ExCavator.extract_from_js(js)
+    end
+
+    test "handles nested member assignment" do
+      js = ~S|window.app.config = {"debug": true};|
+
+      assert {:ok, [%{name: "window.app.config", value: %{"debug" => true}}]} =
+               ExCavator.extract_from_js(js)
+    end
+
+    test "handles object with numeric keys" do
+      js = ~S|var x = {0: "zero", 1: "one"};|
+
+      assert {:ok, [%{value: %{"0" => "zero", "1" => "one"}}]} =
+               ExCavator.extract_from_js(js)
+    end
+
+    test "handles object with string keys" do
+      js = ~S|var x = {"foo-bar": 1};|
+      assert {:ok, [%{value: %{"foo-bar" => 1}}]} = ExCavator.extract_from_js(js)
+    end
+
+    test "skips unary minus on non-number" do
+      js = ~S|var x = -"foo";|
+      assert {:ok, []} = ExCavator.extract_from_js(js)
+    end
+
+    test "JSON.parse with unicode encoded values" do
+      js = ~S|var x = JSON.parse('{"name":"\u00e9l\u00e8ve","city":"Montr\u00e9al"}');|
+      assert {:ok, [%{name: "x", value: value}]} = ExCavator.extract_from_js(js)
+      assert value == %{"name" => "\u00e9l\u00e8ve", "city" => "Montr\u00e9al"}
+    end
+
+    test "JSON.parse with nested unicode data" do
+      js = ~S|var data = JSON.parse('{"users":[{"name":"caf\u00e9"},{"name":"\u00fcber"}]}');|
+      assert {:ok, [%{value: %{"users" => users}}]} = ExCavator.extract_from_js(js)
+      assert [%{"name" => "caf\u00e9"}, %{"name" => "\u00fcber"}] = users
+    end
+
+    test "handles empty HTML" do
+      assert {:ok, []} = ExCavator.extract_all("<html></html>")
+    end
+
+    test "handles unparseable JS gracefully in HTML" do
+      html = ~S[<html><script>this is not {{ valid JS at all</script></html>]
+      assert {:ok, []} = ExCavator.extract_all(html)
+    end
+
+    test "matches deep dotted path by suffix" do
+      js = ~S|window.app.deeply.nested = 42;|
+
+      assert {:ok, results} = ExCavator.extract_from_js(js)
+      assert [%{name: "window.app.deeply.nested"}] = results
+
+      html = ~S[<html><script>window.app.deeply.nested = 42;</script></html>]
+      assert {:ok, 42} = ExCavator.extract(html, "nested")
+    end
   end
 end

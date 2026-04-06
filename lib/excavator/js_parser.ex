@@ -7,11 +7,8 @@ defmodule ExCavator.JsParser do
       {:ok, :ast_to_estree, estree} when is_map(estree) ->
         {:ok, estree}
 
-      {:error, :ast_to_estree, reason} ->
-        {:error, {:js_parse_error, reason}}
-
-      other ->
-        {:error, {:unexpected_parser_result, other}}
+      error ->
+        {:error, {:js_parse_error, error}}
     end
   end
 end

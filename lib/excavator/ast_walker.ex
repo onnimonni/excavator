@@ -56,13 +56,13 @@ defmodule ExCavator.AstWalker do
   # Simple identifier: x = VALUE -> "x"
   defp resolve_name(%{"type" => "Identifier", "name" => name}), do: name
 
-  # Member expression: window.x -> "window.x"
+  # Static member: window.x -> "window.x"
   defp resolve_name(%{
-         "type" => type,
+         "type" => "MemberExpression",
          "object" => object,
-         "property" => %{"type" => "Identifier", "name" => prop}
-       })
-       when type in ["MemberExpression", "StaticMemberExpression"] do
+         "property" => %{"type" => "Identifier", "name" => prop},
+         "computed" => false
+       }) do
     case resolve_name(object) do
       name when is_binary(name) -> name <> "." <> prop
       _ -> nil
@@ -71,12 +71,12 @@ defmodule ExCavator.AstWalker do
 
   # Computed member with string key: window["key"] -> "window.key"
   defp resolve_name(%{
-         "type" => type,
+         "type" => "MemberExpression",
          "object" => object,
          "property" => %{"value" => prop},
          "computed" => true
        })
-       when type in ["MemberExpression", "ComputedMemberExpression"] and is_binary(prop) do
+       when is_binary(prop) do
     case resolve_name(object) do
       name when is_binary(name) -> name <> "." <> prop
       _ -> nil
